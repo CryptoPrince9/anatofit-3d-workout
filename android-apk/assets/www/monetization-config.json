@@ -3,7 +3,7 @@
   "enabled": true,
   "remoteConfigUrl": "https://cryptoprince9.github.io/anatofit-3d-workout/monetization-config.json",
   "networks": {
-    "aadsBannerUnitId": "",
+    "aadsBannerUnitId": "2463487",
     "monetagBannerZoneId": "",
     "monetagInterstitialZoneId": "",
     "monetagRewardedSmartLink": "",
