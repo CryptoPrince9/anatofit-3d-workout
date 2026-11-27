@@ -1,0 +1,4 @@
+# Authorized Digital Sellers (IAB Tech Lab app-ads.txt) for AnatoFit (com.anatofit.homeworkout)
+# Run: node scripts/configure_ads.mjs --admob-pub=pub-XXXXXXXXXXXXXXXX to populate your live Publisher ID
+# Example format once you sign up at https://admob.google.com :
+# google.com, pub-0000000000000000, DIRECT, f08c47fec0942fa0

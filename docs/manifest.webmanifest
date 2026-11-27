@@ -1,0 +1,20 @@
+{
+  "name": "AnatoFit: 3D Home Workout",
+  "short_name": "AnatoFit",
+  "description": "Free zero-equipment home workouts for Kids, Adults & Seniors with 3D glowing muscle anatomy.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#090B10",
+  "theme_color": "#090B10",
+  "categories": ["health", "fitness", "medical"],
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

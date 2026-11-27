@@ -1,0 +1,34 @@
+{
+  "expo": {
+    "name": "AnatoFit: 3D Home Workout",
+    "slug": "anatofit-home-workout",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "dark",
+    "backgroundColor": "#090B10",
+    "primaryColor": "#FF2A3C",
+    "android": {
+      "package": "com.anatofit.homeworkout",
+      "versionCode": 1,
+      "adaptiveIcon": {
+        "backgroundColor": "#090B10"
+      },
+      "permissions": [
+        "INTERNET",
+        "ACCESS_NETWORK_STATE",
+        "VIBRATE",
+        "com.google.android.gms.permission.AD_ID"
+      ]
+    },
+    "plugins": [
+      [
+        "react-native-google-mobile-ads",
+        {
+          "androidAppId": "ca-app-pub-3940256099942544~3347511713",
+          "delayAppMeasurementInit": true,
+          "userTrackingUsageDescription": "Used to deliver relevant ads for adult users; disabled automatically for Kids/Teens."
+        }
+      ]
+    ]
+  }
+}

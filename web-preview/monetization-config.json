@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "enabled": true,
+  "remoteConfigUrl": "https://cryptoprince9.github.io/anatofit-3d-workout/monetization-config.json",
+  "networks": {
+    "aadsBannerUnitId": "",
+    "monetagBannerZoneId": "",
+    "monetagInterstitialZoneId": "",
+    "monetagRewardedSmartLink": "",
+    "adsensePublisherId": "",
+    "houseSponsorBanner": {
+      "enabled": true,
+      "headline": "AnatoFit Pro Guide · 100% Free Home Calisthenics",
+      "ctaLabel": "Share App",
+      "targetUrl": "https://cryptoprince9.github.io/anatofit-3d-workout/"
+    }
+  }
+}

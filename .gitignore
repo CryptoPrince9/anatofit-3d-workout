@@ -1,0 +1,31 @@
+# Mandatory Security & Credential Exclusions
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+*.secret
+*.jks
+*.keystore
+google-services.json
+GoogleService-Info.plist
+service-account*.json
+
+# Node / Expo / React Native Build Caches
+node_modules/
+.expo/
+.expo-shared/
+dist/
+android-apk/build/
+android-apk/build-release/
+*.apk
+web-build/
+android/app/build/
+android/.gradle/
+android/local.properties
+ios/Pods/
+ios/build/
+coverage/
+*.log
+.DS_Store
+Thumbs.db

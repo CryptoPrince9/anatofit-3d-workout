@@ -1,0 +1,402 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model — AnatoFit Home Workout
+// ===============================================================
+//
+// Aligned with src/types/fitness.ts & src/services/firebaseService.ts:
+//
+// 1. Collection: exercises/{exerciseId}
+//    Access: Read-only global exercise & 3D anatomical animation catalog
+//            (get, list allowed for authenticated users; client writes denied).
+//
+// 2. Collection: users/{userId} (UserProfile)
+//    Document ID: {userId} matching request.auth.uid
+//    Access: Strictly owner-only (read, create, update, delete).
+//            Owner delete enabled for Google Play Account Deletion policy.
+//    Privacy / COPPA Minimization:
+//      - No raw PII (phone numbers, street addresses, precise GPS, full DOB)
+//        is required or allowed in the schema.
+//      - Works seamlessly with Firebase Anonymous Auth & Google Sign-In.
+//    Required Fields:
+//      - ageGroup: string in ['kids_teens', 'adults', 'seniors']
+//      - fitnessLevel: string in ['beginner', 'intermediate', 'advanced']
+//      - xp: int (>= 0, <= 100000000)
+//      - level: int (>= 1, <= 10000)
+//      - currentStreak: int (>= 0, <= 36500)
+//      - longestStreak: int (>= 0, <= 36500)
+//    Optional Fields (strictly typed & bounded; uid/id/createdAt/createdAtIso immutable):
+//      - uid, id: string (must equal userId, immutable)
+//      - ageYears: int (5..120)
+//      - lastWorkoutDate: string|timestamp|null (YYYY-MM-DD or ISO-8601 <= 40 chars)
+//      - completedDates: list<string> (<= 366 items, joined <= 4500 chars)
+//      - unlockedAnatomyIds: list<string> (<= 100 items, joined <= 4000 chars)
+//      - unlockedBonusRoutines: list<string> (<= 100 items, joined <= 4000 chars)
+//      - displayName: string|null (<= 80 chars)
+//      - photoURL: string|null (HTTPS URL <= 500 chars)
+//      - email: string|null (valid email <= 254 chars, disallowed for 'kids_teens')
+//      - isAnonymous: bool
+//      - authProvider: string in ['anonymous', 'google', 'google.com']
+//      - activeProgramId: string|null (1..128 chars)
+//      - createdAtIso, updatedAtIso: string (ISO-8601 <= 40 chars)
+//      - createdAt, updatedAt: timestamp|string
+//
+// 3. Subcollection: users/{userId}/programs/{programId} (FourWeekProgram)
+//    Document ID: {programId}
+//    Access: Strictly owner-only (read, create, update, delete).
+//    Required Fields:
+//      - weeks: list (size <= 4; each ProgramWeek entry deeply validated)
+//      - ageGroup: string in ['kids_teens', 'adults', 'seniors']
+//    Optional Fields (id/uid/userId immutable on update):
+//      - id: string (must equal programId when present, 1..128 chars)
+//      - uid, userId: string (must equal userId)
+//      - fitnessLevel, difficulty: string in ['beginner', 'intermediate', 'advanced']
+//      - title, name: string (1..120 chars)
+//      - subtitle, description: string (0..500 chars)
+//      - status: string in ['active', 'completed', 'paused', 'archived']
+//      - isActive: bool
+//      - createdAtIso, updatedAtIso: string (ISO-8601 <= 40 chars)
+//      - createdAt, updatedAt: timestamp|string
+//
+// 4. Subcollection: users/{userId}/workoutHistory/{sessionId} (WorkoutSessionLog)
+//    Document ID: {sessionId}
+//    Access: Owner can read, create, and delete (account cleanup);
+//            update is strictly false (immutable workout log integrity).
+//    Required Fields:
+//      - durationSeconds: int (> 0 && <= 14400)
+//      - xpEarned: int (>= 0 && <= 1000)
+//    Optional Fields:
+//      - id, sessionId: string (1..128 chars)
+//      - uid, userId: string (must equal userId)
+//      - programId: string|null (1..128 chars)
+//      - dayNumber: int (1..365)
+//      - weekNumber: int (1..4)
+//      - exercisesCompleted: int (0..100) or list (<= 50 items)
+//      - dateKey, workoutDate: string|timestamp (YYYY-MM-DD or ISO <= 40 chars)
+//      - completedAtIso, createdAtIso: string (ISO-8601 <= 40 chars)
+//      - completedAt, startedAt, createdAt: timestamp|string
+//      - workoutTitle, title: string (1..120 chars)
+//      - ageGroup: string in ['kids_teens', 'adults', 'seniors']
+//      - fitnessLevel: string in ['beginner', 'intermediate', 'advanced']
+//      - notes: string (<= 500 chars)
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function uidMatchesOwner(data, userId) {
+      return (!('uid' in data) || (data.uid is string && data.uid == userId)) &&
+             (!('userId' in data) || (data.userId is string && data.userId == userId));
+    }
+
+    function isValidHttpsUrl(url) {
+      return url is string &&
+             url.size() >= 8 &&
+             url.size() <= 500 &&
+             url.matches("^https://.*");
+    }
+
+    function isValidEmail(email) {
+      return email is string &&
+             email.size() >= 5 &&
+             email.size() <= 254 &&
+             email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+    }
+
+    // Validates YYYY-MM-DD date keys and ISO-8601 timestamps
+    function isValidDateString(dateStr) {
+      return dateStr is string &&
+             dateStr.size() >= 10 &&
+             dateStr.size() <= 40 &&
+             dateStr.matches("^\\d{4}-\\d{2}-\\d{2}(T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})?)?$");
+    }
+
+    function isValidTimestampOrDate(val) {
+      return (val is timestamp && val <= request.time + duration.value(5, 'm')) ||
+             isValidDateString(val);
+    }
+
+    // Enforces both array item count and total joined string size to prevent 1MB DoS payloads
+    function isValidBoundedStringList(listVal, maxItems, maxJoinedChars) {
+      return listVal is list &&
+             listVal.size() <= maxItems &&
+             listVal.join(',').size() <= maxJoinedChars;
+    }
+
+    function isValidAgeGroup(ageGroup) {
+      return ageGroup is string &&
+             ageGroup in ['kids_teens', 'adults', 'seniors'];
+    }
+
+    function isValidFitnessLevel(level) {
+      return level is string &&
+             level in ['beginner', 'intermediate', 'advanced'];
+    }
+
+    // Deep inspection of a single ProgramWeek object inside FourWeekProgram.weeks
+    function isValidProgramWeekItem(item) {
+      return item is map &&
+             item.keys().size() >= 1 &&
+             item.keys().size() <= 15 &&
+             (!('weekNumber' in item) || (item.weekNumber is int && item.weekNumber >= 1 && item.weekNumber <= 4)) &&
+             (!('theme' in item) || (item.theme is string && item.theme.size() >= 1 && item.theme.size() <= 200)) &&
+             (!('progressionMultiplier' in item) || (item.progressionMultiplier is number && item.progressionMultiplier > 0 && item.progressionMultiplier <= 10)) &&
+             (!('days' in item) || (item.days is list && item.days.size() <= 7));
+    }
+
+    // Validates weeks is a list of size <= 4 and inspects every week element
+    function isValidProgramWeeks(weeks) {
+      return weeks is list &&
+             weeks.size() <= 4 &&
+             (weeks.size() < 1 || isValidProgramWeekItem(weeks[0])) &&
+             (weeks.size() < 2 || isValidProgramWeekItem(weeks[1])) &&
+             (weeks.size() < 3 || isValidProgramWeekItem(weeks[2])) &&
+             (weeks.size() < 4 || isValidProgramWeekItem(weeks[3]));
+    }
+
+    // ===============================================================
+    // Domain Validators (Invoked on BOTH create and update)
+    // ===============================================================
+
+    function isValidUserProfile(data, userId) {
+      let requiredFields = [
+        'ageGroup',
+        'fitnessLevel',
+        'xp',
+        'level',
+        'currentStreak',
+        'longestStreak'
+      ];
+      let allowedFields = [
+        'uid',
+        'id',
+        'ageGroup',
+        'ageYears',
+        'fitnessLevel',
+        'xp',
+        'level',
+        'currentStreak',
+        'longestStreak',
+        'lastWorkoutDate',
+        'completedDates',
+        'unlockedAnatomyIds',
+        'unlockedBonusRoutines',
+        'displayName',
+        'photoURL',
+        'email',
+        'isAnonymous',
+        'authProvider',
+        'activeProgramId',
+        'createdAtIso',
+        'updatedAtIso',
+        'createdAt',
+        'updatedAt'
+      ];
+
+      return hasRequiredFields(requiredFields) &&
+             hasOnlyAllowedFields(allowedFields) &&
+             uidMatchesOwner(data, userId) &&
+             (!('id' in data) || (data.id is string && data.id == userId)) &&
+             // Core required schema fields
+             isValidAgeGroup(data.ageGroup) &&
+             isValidFitnessLevel(data.fitnessLevel) &&
+             data.xp is int && data.xp >= 0 && data.xp <= 100000000 &&
+             data.level is int && data.level >= 1 && data.level <= 10000 &&
+             data.currentStreak is int && data.currentStreak >= 0 && data.currentStreak <= 36500 &&
+             data.longestStreak is int && data.longestStreak >= 0 && data.longestStreak <= 36500 &&
+             // App-specific & COPPA-minimized optional fields
+             (!('ageYears' in data) || (data.ageYears is int && data.ageYears >= 5 && data.ageYears <= 120)) &&
+             (!('lastWorkoutDate' in data) || data.lastWorkoutDate == null || isValidTimestampOrDate(data.lastWorkoutDate)) &&
+             (!('completedDates' in data) || isValidBoundedStringList(data.completedDates, 366, 4500)) &&
+             (!('unlockedAnatomyIds' in data) || isValidBoundedStringList(data.unlockedAnatomyIds, 100, 4000)) &&
+             (!('unlockedBonusRoutines' in data) || isValidBoundedStringList(data.unlockedBonusRoutines, 100, 4000)) &&
+             (!('displayName' in data) || data.displayName == null || (data.displayName is string && data.displayName.size() <= 80)) &&
+             (!('photoURL' in data) || data.photoURL == null || isValidHttpsUrl(data.photoURL)) &&
+             (!('email' in data) || data.email == null || (
+               data.ageGroup != 'kids_teens' &&
+               isValidEmail(data.email) &&
+               (!('email' in request.auth.token) || data.email == request.auth.token.email)
+             )) &&
+             (!('isAnonymous' in data) || data.isAnonymous is bool) &&
+             (!('authProvider' in data) || (data.authProvider is string && data.authProvider in ['anonymous', 'google', 'google.com'])) &&
+             (!('activeProgramId' in data) || data.activeProgramId == null || (data.activeProgramId is string && data.activeProgramId.size() >= 1 && data.activeProgramId.size() <= 128)) &&
+             (!('createdAtIso' in data) || isValidDateString(data.createdAtIso)) &&
+             (!('updatedAtIso' in data) || isValidDateString(data.updatedAtIso)) &&
+             (!('createdAt' in data) || isValidTimestampOrDate(data.createdAt)) &&
+             (!('updatedAt' in data) || isValidTimestampOrDate(data.updatedAt));
+    }
+
+    function isValidProgram(data, userId, programId) {
+      let requiredFields = ['weeks', 'ageGroup'];
+      let allowedFields = [
+        'id',
+        'uid',
+        'userId',
+        'ageGroup',
+        'fitnessLevel',
+        'difficulty',
+        'title',
+        'name',
+        'subtitle',
+        'description',
+        'status',
+        'isActive',
+        'weeks',
+        'createdAtIso',
+        'updatedAtIso',
+        'createdAt',
+        'updatedAt'
+      ];
+
+      return hasRequiredFields(requiredFields) &&
+             hasOnlyAllowedFields(allowedFields) &&
+             uidMatchesOwner(data, userId) &&
+             (!('id' in data) || (data.id is string && data.id == programId && data.id.size() >= 1 && data.id.size() <= 128)) &&
+             isValidProgramWeeks(data.weeks) &&
+             isValidAgeGroup(data.ageGroup) &&
+             (!('fitnessLevel' in data) || isValidFitnessLevel(data.fitnessLevel)) &&
+             (!('difficulty' in data) || isValidFitnessLevel(data.difficulty)) &&
+             (!('title' in data) || (data.title is string && data.title.size() >= 1 && data.title.size() <= 120)) &&
+             (!('name' in data) || (data.name is string && data.name.size() >= 1 && data.name.size() <= 120)) &&
+             (!('subtitle' in data) || (data.subtitle is string && data.subtitle.size() <= 500)) &&
+             (!('description' in data) || (data.description is string && data.description.size() <= 500)) &&
+             (!('status' in data) || (data.status is string && data.status in ['active', 'completed', 'paused', 'archived'])) &&
+             (!('isActive' in data) || data.isActive is bool) &&
+             (!('createdAtIso' in data) || isValidDateString(data.createdAtIso)) &&
+             (!('updatedAtIso' in data) || isValidDateString(data.updatedAtIso)) &&
+             (!('createdAt' in data) || isValidTimestampOrDate(data.createdAt)) &&
+             (!('updatedAt' in data) || isValidTimestampOrDate(data.updatedAt));
+    }
+
+    function isValidWorkoutSession(data, userId) {
+      let requiredFields = ['durationSeconds', 'xpEarned'];
+      let allowedFields = [
+        'id',
+        'sessionId',
+        'uid',
+        'userId',
+        'programId',
+        'dayNumber',
+        'weekNumber',
+        'completedAtIso',
+        'createdAtIso',
+        'dateKey',
+        'workoutDate',
+        'durationSeconds',
+        'exercisesCompleted',
+        'xpEarned',
+        'workoutTitle',
+        'title',
+        'ageGroup',
+        'fitnessLevel',
+        'completedAt',
+        'startedAt',
+        'createdAt',
+        'notes'
+      ];
+
+      return hasRequiredFields(requiredFields) &&
+             hasOnlyAllowedFields(allowedFields) &&
+             uidMatchesOwner(data, userId) &&
+             // Core required workout session constraints
+             data.durationSeconds is int &&
+             data.durationSeconds > 0 &&
+             data.durationSeconds <= 14400 &&
+             data.xpEarned is int &&
+             data.xpEarned >= 0 &&
+             data.xpEarned <= 1000 &&
+             // Optional session log metadata
+             (!('id' in data) || (data.id is string && data.id.size() >= 1 && data.id.size() <= 128)) &&
+             (!('sessionId' in data) || (data.sessionId is string && data.sessionId.size() >= 1 && data.sessionId.size() <= 128)) &&
+             (!('programId' in data) || data.programId == null || (data.programId is string && data.programId.size() >= 1 && data.programId.size() <= 128)) &&
+             (!('dayNumber' in data) || (data.dayNumber is int && data.dayNumber >= 1 && data.dayNumber <= 365)) &&
+             (!('weekNumber' in data) || (data.weekNumber is int && data.weekNumber >= 1 && data.weekNumber <= 4)) &&
+             (!('completedAtIso' in data) || isValidDateString(data.completedAtIso)) &&
+             (!('createdAtIso' in data) || isValidDateString(data.createdAtIso)) &&
+             (!('dateKey' in data) || isValidTimestampOrDate(data.dateKey)) &&
+             (!('workoutDate' in data) || isValidTimestampOrDate(data.workoutDate)) &&
+             (!('exercisesCompleted' in data) ||
+               (data.exercisesCompleted is int && data.exercisesCompleted >= 0 && data.exercisesCompleted <= 100) ||
+               (data.exercisesCompleted is list && data.exercisesCompleted.size() <= 50)) &&
+             (!('workoutTitle' in data) || (data.workoutTitle is string && data.workoutTitle.size() >= 1 && data.workoutTitle.size() <= 120)) &&
+             (!('title' in data) || (data.title is string && data.title.size() >= 1 && data.title.size() <= 120)) &&
+             (!('ageGroup' in data) || isValidAgeGroup(data.ageGroup)) &&
+             (!('fitnessLevel' in data) || isValidFitnessLevel(data.fitnessLevel)) &&
+             (!('completedAt' in data) || isValidTimestampOrDate(data.completedAt)) &&
+             (!('startedAt' in data) || isValidTimestampOrDate(data.startedAt)) &&
+             (!('createdAt' in data) || isValidTimestampOrDate(data.createdAt)) &&
+             (!('notes' in data) || (data.notes is string && data.notes.size() <= 500));
+    }
+
+    // ===============================================================
+    // Collection Match Rules
+    // ===============================================================
+
+    // 1. Global Exercise & 3D Anatomical Animation Catalog
+    match /exercises/{exerciseId} {
+      allow get, list: if isAuthenticated();
+      allow write: if false;
+    }
+
+    // 2. User Profile, Gamification Stats & Account Deletion
+    match /users/{userId} {
+      allow read: if isOwner(userId);
+      allow create: if isOwner(userId) &&
+                       isValidUserProfile(request.resource.data, userId);
+      allow update: if isOwner(userId) &&
+                       isValidUserProfile(request.resource.data, userId) &&
+                       areImmutableFieldsUnchanged(['uid', 'id', 'createdAt', 'createdAtIso']);
+      allow delete: if isOwner(userId);
+
+      // 3. Customized 4-Week Bodyweight Workout Programs
+      match /programs/{programId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         isValidProgram(request.resource.data, userId, programId);
+        allow update: if isOwner(userId) &&
+                         isValidProgram(request.resource.data, userId, programId) &&
+                         areImmutableFieldsUnchanged(['id', 'uid', 'userId', 'createdAt']);
+        allow delete: if isOwner(userId);
+      }
+
+      // 4. Completed Workout History Logs (Immutable Integrity)
+      match /workoutHistory/{sessionId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         isValidWorkoutSession(request.resource.data, userId);
+        allow update: if false;
+        allow delete: if isOwner(userId);
+      }
+    }
+
+    // 5. Explicit Default Deny for All Other Paths
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
