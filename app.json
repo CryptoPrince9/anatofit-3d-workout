@@ -24,7 +24,7 @@
       [
         "react-native-google-mobile-ads",
         {
-          "androidAppId": "ca-app-pub-3940256099942544~3347511713",
+          "androidAppId": "ca-app-pub-7832810596709340~7817737571",
           "delayAppMeasurementInit": true,
           "userTrackingUsageDescription": "Used to deliver relevant ads for adult users; disabled automatically for Kids/Teens."
         }

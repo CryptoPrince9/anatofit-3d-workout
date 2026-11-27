@@ -27,13 +27,13 @@ export function isNativeAdMobAvailable(): boolean {
 export const ADMOB_UNIT_IDS = {
   BANNER: __DEV__
     ? TestIds.ADAPTIVE_BANNER
-    : process.env.EXPO_PUBLIC_ADMOB_BANNER_UNIT_ID || TestIds.ADAPTIVE_BANNER,
+    : process.env.EXPO_PUBLIC_ADMOB_BANNER_UNIT_ID || 'ca-app-pub-7832810596709340/2491444614',
   INTERSTITIAL: __DEV__
     ? TestIds.INTERSTITIAL
-    : process.env.EXPO_PUBLIC_ADMOB_INTERSTITIAL_UNIT_ID || TestIds.INTERSTITIAL,
+    : process.env.EXPO_PUBLIC_ADMOB_INTERSTITIAL_UNIT_ID || 'ca-app-pub-7832810596709340/7626165883',
   REWARDED: __DEV__
     ? TestIds.REWARDED
-    : process.env.EXPO_PUBLIC_ADMOB_REWARDED_UNIT_ID || TestIds.REWARDED,
+    : process.env.EXPO_PUBLIC_ADMOB_REWARDED_UNIT_ID || 'ca-app-pub-7832810596709340/1060757531',
 };
 
 /**
