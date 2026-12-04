@@ -18,7 +18,9 @@ node_modules/
 dist/
 android-apk/build/
 android-apk/build-release/
+android-apk/build-uptodown/
 *.apk
+*.idsig
 web-build/
 android/app/build/
 android/.gradle/
