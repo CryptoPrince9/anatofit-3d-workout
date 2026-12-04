@@ -394,6 +394,8 @@
     function clearTimer() {
       if (timerHandle) { clearInterval(timerHandle); timerHandle = null; }
       setScreenAwake(false);
+      window.__onNativeWorkoutControl = null;
+      try { if (Native && Native.stopWorkoutService) Native.stopWorkoutService(); } catch {}
     }
 
     function renderOnboarding() {
@@ -547,6 +549,26 @@
       let totalElapsed = 0;
 
       speakCue(`Starting ${EXERCISES[dayPlan.slots[0].id].name}`);
+      try {
+        if (Native && Native.startWorkoutService) {
+          Native.startWorkoutService(
+            EXERCISES[dayPlan.slots[0].id].name,
+            secLeft,
+            false,
+            `Ex 1/${dayPlan.slots.length} · Set 1/${dayPlan.slots[0].sets}`
+          );
+        }
+      } catch {}
+
+      window.__onNativeWorkoutControl = (cmd) => {
+        if (cmd === 'toggle_pause') {
+          isPaused = !isPaused;
+          vibrate(20);
+          updateUI();
+        } else if (cmd === 'stop') {
+          renderHome();
+        }
+      };
 
       function updateUI() {
         const slot = dayPlan.slots[slotIdx];
@@ -605,6 +627,16 @@
         document.getElementById('breathCue').textContent = ex.breath;
         document.getElementById('pauseBtn').textContent = isPaused ? '▶ Resume' : '⏸ Pause';
         document.getElementById('skipBtn').textContent = isRest ? 'Skip Rest →' : 'Next →';
+        try {
+          if (Native && Native.updateWorkoutService) {
+            Native.updateWorkoutService(
+              isRest ? 'Rest & Breathe' : ex.name,
+              secLeft,
+              isPaused,
+              `Ex ${slotIdx + 1}/${dayPlan.slots.length} · Set ${setNum}/${slot.sets}`
+            );
+          }
+        } catch {}
 
         engine3D.setExerciseState({
           preset: ex.preset,
@@ -656,7 +688,7 @@
         const slot = dayPlan.slots[slotIdx];
         if (!isRest) {
           if (slotIdx === dayPlan.slots.length - 1 && setNum >= slot.sets) {
-            finishWorkout(Math.max(30, totalElapsed), dayPlan.slots.length);
+            finishWorkout(Math.max(30, totalElapsed), dayPlan.slots.length, dayPlan.title);
             return;
           }
           isRest = true;
@@ -683,19 +715,35 @@
         totalElapsed++;
         if (secLeft <= 1) {
           vibrate(120);
+          try { if (Native && Native.playBeep) Native.playBeep(true); } catch {}
           nextPhase();
         } else {
-          if (secLeft <= 4) vibrate(25);
+          if (secLeft <= 4) {
+            vibrate(25);
+            try { if (Native && Native.playBeep) Native.playBeep(false); } catch {}
+          }
           secLeft--;
           const mm = String(Math.floor(secLeft / 60)).padStart(2, '0');
           const ss = String(secLeft % 60).padStart(2, '0');
           const tEl = document.getElementById('timerDisplay');
           if (tEl) tEl.textContent = `${mm}:${ss}`;
+          try {
+            if (Native && Native.updateWorkoutService) {
+              const sCur = dayPlan.slots[slotIdx];
+              const exCur = EXERCISES[sCur.id];
+              Native.updateWorkoutService(
+                isRest ? 'Rest & Breathe' : exCur.name,
+                secLeft,
+                isPaused,
+                `Ex ${slotIdx + 1}/${dayPlan.slots.length} · Set ${setNum}/${sCur.sets}`
+              );
+            }
+          } catch {}
         }
       }, 1000);
     }
 
-    function finishWorkout(durationSec, exCount) {
+    function finishWorkout(durationSec, exCount, workoutTitle) {
       activeRoute = 'summary';
       clearTimer();
       const today = todayKey(0);
@@ -707,6 +755,11 @@
       const earned = 100 + exCount * 20;
       state.xp += earned;
       persist();
+      try {
+        if (Native && Native.logWorkout) {
+          Native.logWorkout(workoutTitle || 'AnatoFit 3D Session', durationSec, exCount, earned);
+        }
+      } catch {}
       vibrate(180);
       speakCue('Workout complete! Outstanding form.');
 
@@ -715,15 +768,20 @@
         <div style="text-align:center; padding: 28px 8px;">
           <p class="kicker" style="color:var(--green);">WORKOUT COMPLETE</p>
           <h1>Awesome Session! 🎉</h1>
-          <p class="lead">Your 3D muscle activation workout has been saved on your phone.</p>
+          <p class="lead">Your 3D muscle activation workout has been saved to on-device SQLite history.</p>
           <div style="display:grid; grid-template-columns:repeat(3,1fr); gap:10px; margin:24px 0;">
             <div class="card" style="margin:0;"><div style="font-size:24px; font-weight:900;">+${earned}</div><div style="font-size:13px; color:var(--muted);">XP</div></div>
             <div class="card" style="margin:0;"><div style="font-size:24px; font-weight:900;">🔥 ${state.streak}</div><div style="font-size:13px; color:var(--muted);">Streak</div></div>
             <div class="card" style="margin:0;"><div style="font-size:24px; font-weight:900;">${exCount}</div><div style="font-size:13px; color:var(--muted);">Exercises</div></div>
           </div>
+          <button class="btn btn-secondary" id="shareResultBtn" style="margin-bottom:10px;">📤 Share Workout Progress</button>
           <button class="btn btn-primary" id="returnHomeBtn">Return to Home Plan →</button>
         </div>
       `;
+      document.getElementById('shareResultBtn').onclick = () => {
+        const txt = `Completed ${workoutTitle || 'AnatoFit 3D Session'}! +${earned} XP · ${state.streak}-day streak · ${exCount} exercises on AnatoFit 3D.`;
+        if (Native && Native.shareProgress) Native.shareProgress(txt);
+      };
       document.getElementById('returnHomeBtn').onclick = () => {
         openInterstitialTransition(() => renderHome());
       };

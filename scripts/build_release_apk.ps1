@@ -100,7 +100,7 @@ if (-not (Test-Path $ReleaseKs)) {
         -dname "CN=AnatoFit Mobile Publisher, OU=Fitness Apps, O=AnatoFit Studio, L=Cairo, C=EG" | Out-Null
 }
 
-$ReleaseApk = "$StoreDir\AnatoFit-v1.0.0-release.apk"
+$ReleaseApk = "$StoreDir\AnatoFit-v1.0.1-release.apk"
 & $ApkSigner sign `
     --ks $ReleaseKs `
     --ks-key-alias "anatofit_release" `
@@ -113,9 +113,9 @@ $ReleaseApk = "$StoreDir\AnatoFit-v1.0.0-release.apk"
     $AlignedApk
 if ($LASTEXITCODE -ne 0) { throw "apksigner release sign failed" }
 
-# Also update dist/AnatoFit-v1.0.0.apk and root copy so Wi-Fi downloads get the Store-Ready Release APK
-Copy-Item -Force $ReleaseApk "$DistDir\AnatoFit-v1.0.0.apk"
-Copy-Item -Force $ReleaseApk "$ProjectRoot\AnatoFit-v1.0.0.apk"
+# Also update dist/AnatoFit-v1.0.1.apk and root copy so Wi-Fi downloads get the Store-Ready Release APK
+Copy-Item -Force $ReleaseApk "$DistDir\AnatoFit-v1.0.1.apk"
+Copy-Item -Force $ReleaseApk "$ProjectRoot\AnatoFit-v1.0.1.apk"
 
 & $ApkSigner verify --verbose --print-certs $ReleaseApk
 if ($LASTEXITCODE -ne 0) { throw "apksigner verify failed" }
